@@ -1130,10 +1130,21 @@ window.addEventListener("DOMContentLoaded", () => {
     setTimeout(() => window.location.href = "/shop.html", 1500);
     return;
   }
-  setupMenuAndCounters();
-  loadDrawerSocialLinks();
+  // Product content is the critical part of this page.
   fetchProductDetails();
-  checkWishlistStatus();
+
+  // Menu/account data is non-critical and can load after the product.
+  const runNonCritical = () => {
+    setupMenuAndCounters();
+    loadDrawerSocialLinks();
+    checkWishlistStatus();
+  };
+
+  if ("requestIdleCallback" in window) {
+    window.requestIdleCallback(runNonCritical, { timeout: 1200 });
+  } else {
+    window.setTimeout(runNonCritical, 150);
+  }
 });
 
 async function loadDrawerSocialLinks() {
@@ -1191,28 +1202,65 @@ function toggleSideMenu() {
 
 async function setupMenuAndCounters() {
   if (!isLoggedIn()) return;
+
   try {
-    const resProfile = await fetch(API_BASE + "/api/profile", { headers: getAuthHeader() });
+    const [resProfile, resCart] = await Promise.all([
+      fetch(API_BASE + "/api/profile", {
+        headers: getAuthHeader()
+      }),
+      fetch(API_BASE + "/api/cart", {
+        headers: getAuthHeader()
+      })
+    ]);
+
     if (resProfile.ok) {
       const u = await resProfile.json();
-      document.getElementById("drawerUserName").innerText = u.name || "Client";
-      document.getElementById("drawerUserEmail").innerText = u.email || "";
-      if (u.profileImage) document.getElementById("drawerAvatar").src = u.profileImage;
-      if (u.isAdmin || isAdmin()) document.getElementById("drawerAdminLink").style.display = "flex";
-      
-      const btn = document.getElementById("drawerAuthBtn");
-      btn.style.background = "rgba(239,68,68,0.2)";
-      btn.style.color = "var(--red)";
-      btn.style.border = "1px solid rgba(239,68,68,0.3)";
-      btn.innerHTML = `<i class="fa-solid fa-right-from-bracket"></i> Sign Out`;
+
+      document.getElementById("drawerUserName").innerText =
+        u.name || "Client";
+
+      document.getElementById("drawerUserEmail").innerText =
+        u.email || "";
+
+      if (u.profileImage) {
+        document.getElementById("drawerAvatar").src =
+          u.profileImage;
+      }
+
+      if (u.isAdmin || isAdmin()) {
+        document.getElementById("drawerAdminLink").style.display =
+          "flex";
+      }
+
+      const btn =
+        document.getElementById("drawerAuthBtn");
+
+      btn.style.background =
+        "rgba(239,68,68,0.2)";
+
+      btn.style.color =
+        "var(--red)";
+
+      btn.style.border =
+        "1px solid rgba(239,68,68,0.3)";
+
+      btn.innerHTML =
+        `<i class="fa-solid fa-right-from-bracket"></i> Sign Out`;
     }
 
-    const resCart = await fetch(API_BASE + "/api/cart", { headers: getAuthHeader() });
     if (resCart.ok) {
       const items = await resCart.json();
-      document.getElementById("drawerCartBadge").innerText = items.length;
+
+      document.getElementById("drawerCartBadge").innerText =
+        items.length;
     }
-  } catch(e){}
+
+  } catch (error) {
+    console.error(
+      "Could not load menu/account data:",
+      error
+    );
+  }
 }
 
 function handleDrawerAuth() {
@@ -1299,57 +1347,76 @@ async function fetchProductDetails() {
 async function loadRelatedProducts(product) {
   const grid = document.getElementById("relatedProducts");
   const subtitle = document.getElementById("relatedSubtitle");
+
   try {
-    let related = [];
-    if (product.category) {
-      const categoryResponse = await fetch(
-        API_BASE + `/api/products?category=${encodeURIComponent(product.category)}&sort=featured`
+    const response = await fetch(
+      API_BASE +
+        `/api/products/related/${encodeURIComponent(product._id)}`
+    );
+
+    if (!response.ok) {
+      throw new Error(
+        `Could not load related products (${response.status})`
       );
-      if (!categoryResponse.ok) throw new Error(`Could not load related products (${categoryResponse.status})`);
-      related = (await categoryResponse.json())
-        .filter(item => String(item._id) !== String(product._id));
     }
 
-    const categoryMatches = [...related];
-    if (related.length < 4) {
-      const allResponse = await fetch(API_BASE + "/api/products?sort=featured");
-      if (!allResponse.ok) throw new Error(`Could not load product recommendations (${allResponse.status})`);
-      const allProducts = await allResponse.json();
-      const seenIds = new Set(related.map(item => String(item._id)));
-      seenIds.add(String(product._id));
-      related = related.concat(allProducts.filter(item => !seenIds.has(String(item._id))));
-    }
+    const related = await response.json();
 
-    related = related.slice(0, 4);
     if (!related.length) {
-      grid.innerHTML = '<p class="related-message">No recommendations are available right now.</p>';
+      grid.innerHTML =
+        '<p class="related-message">No recommendations are available right now.</p>';
       return;
     }
 
-    subtitle.textContent = categoryMatches.length
-      ? `More ${product.category} selected for you.`
-      : "Discover more from the collection.";
+    subtitle.textContent =
+      `More ${product.category || "products"} selected for you.`;
+
     grid.innerHTML = related.map(item => {
-      const image = getProductImageUrl(item.images?.[0]);
+      const image =
+        getProductImageUrl(item.images?.[0]);
+
       return `
         <article class="related-card">
-          <a class="related-card-link" href="/product-details.html?id=${encodeURIComponent(item._id)}" aria-label="View ${escapeHtml(item.name || "product")}">
+          <a
+            class="related-card-link"
+            href="/product-details.html?id=${encodeURIComponent(item._id)}"
+            aria-label="View ${escapeHtml(item.name || "product")}"
+          >
             <div class="related-image-wrap">
-              <img src="${image}" alt="${escapeHtml(item.name || "Product image")}" loading="lazy"
-                onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=500&q=80'">
+              <img
+                src="${image}"
+                alt="${escapeHtml(item.name || "Product image")}"
+                loading="lazy"
+                decoding="async"
+                onerror="this.onerror=null;this.src='https://images.unsplash.com/photo-1521572267360-ee0c2909d518?w=500&q=80'"
+              >
             </div>
             <div class="related-card-info">
-              <span class="related-category">${escapeHtml(item.category || "Collection")}</span>
-              <h3 class="related-name">${escapeHtml(item.name || "Untitled product")}</h3>
-              <span class="related-price">${formatPrice(item.price || 0)}</span>
+              <span class="related-category">
+                ${escapeHtml(item.category || "Collection")}
+              </span>
+
+              <h3 class="related-name">
+                ${escapeHtml(item.name || "Untitled product")}
+              </h3>
+
+              <span class="related-price">
+                ${formatPrice(item.price || 0)}
+              </span>
             </div>
           </a>
         </article>
       `;
     }).join("");
+
   } catch (error) {
-    console.error("Related products error:", error);
-    grid.innerHTML = '<p class="related-message">Could not load recommendations. Please refresh to try again.</p>';
+    console.error(
+      "Related products error:",
+      error
+    );
+
+    grid.innerHTML =
+      '<p class="related-message">Could not load recommendations. Please refresh to try again.</p>';
   }
 }
 
@@ -1368,12 +1435,14 @@ function populateUI() {
 
   const images = (p.images && p.images.length) ? p.images : ["https://images.unsplash.com/photo-1542291026-7eec264c27ff?w=900&q=80"];
   const mainImg = document.getElementById("mainDisplayImg");
-  mainImg.src = getProductImageUrl(images[0]);
+  mainImg.loading = "eager";
+   mainImg.decoding = "async";
+   mainImg.src = getProductImageUrl(images[0]);
 
   const thumbsTrack = document.getElementById("thumbsTrack");
   thumbsTrack.innerHTML = images.map((img, idx) => `
     <div class="thumb-tile ${idx === 0 ? 'active' : ''}" onclick="selectThumb('${img}', this)">
-      <img src="${getProductImageUrl(img)}" alt="Thumbnail">
+      <img src="${getProductImageUrl(img)}" alt="Thumbnail" loading="lazy" decoding="async">
     </div>
   `).join("");
 

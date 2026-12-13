@@ -1397,6 +1397,7 @@ let allProducts = [];
 let userLikedProductIds = new Set();
 let wishlistItems = [];
 let searchDebounce = null;
+let productsRequestController = null;
 
 window.addEventListener("DOMContentLoaded", () => {
   document.querySelectorAll(".category-card").forEach(button => {
@@ -1405,11 +1406,23 @@ window.addEventListener("DOMContentLoaded", () => {
     button.setAttribute("aria-pressed", String(isActive));
   });
   setupCollectionHeroPhotos();
-  setupHeaderAndMenu();
-  loadDrawerSocialLinks();
-  loadUserWishlist();
+
+  // Load the public catalog first so the shop becomes usable quickly.
   loadProducts();
-  updateCartBadge();
+
+  // Account/menu data is non-critical for the first paint.
+  const runNonCritical = () => {
+    setupHeaderAndMenu();
+    loadDrawerSocialLinks();
+    loadUserWishlist();
+    updateCartBadge();
+  };
+
+  if ("requestIdleCallback" in window) {
+    window.requestIdleCallback(runNonCritical, { timeout: 1200 });
+  } else {
+    window.setTimeout(runNonCritical, 150);
+  }
 });
 
 function setupCollectionHeroPhotos() {
@@ -1752,17 +1765,38 @@ function handleSearchKeydown(event) {
 async function loadProducts() {
   const search = document.getElementById("searchInput")?.value.trim() || "";
   const sort = document.getElementById("sortSelect")?.value || "featured";
-  
-  let url = `${API_BASE}/api/products?sort=${sort}`;
-  if (currentCategory && currentCategory !== "All") url += `&category=${encodeURIComponent(currentCategory)}`;
-  if (search) url += `&search=${encodeURIComponent(search)}`;
+
+  // Cancel an older request when the user quickly changes category/search.
+  if (productsRequestController) {
+    productsRequestController.abort();
+  }
+
+  productsRequestController = new AbortController();
+
+  let url = `${API_BASE}/api/products?sort=${encodeURIComponent(sort)}&limit=100`;
+
+  if (currentCategory && currentCategory !== "All") {
+    url += `&category=${encodeURIComponent(currentCategory)}`;
+  }
+
+  if (search) {
+    url += `&search=${encodeURIComponent(search)}`;
+  }
 
   try {
-    const res = await fetch(url);
-    if (!res.ok) throw new Error("Could not fetch products");
+    const res = await fetch(url, {
+      signal: productsRequestController.signal
+    });
+
+    if (!res.ok) {
+      throw new Error("Could not fetch products");
+    }
+
     allProducts = await res.json();
     renderProducts();
+
   } catch (e) {
+    if (e.name === "AbortError") return;
     showToast("Error loading catalog", "error");
   }
 }
@@ -1796,7 +1830,7 @@ function renderProducts() {
           </button>
 
           <a href="/product-details.html?id=${p._id}">
-            <img src="${imgUrl}" alt="${escapeHtml(p.name)}">
+            <img src="${imgUrl}" alt="${escapeHtml(p.name)}" loading="lazy" decoding="async">
           </a>
         </div>
 

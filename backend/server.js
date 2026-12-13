@@ -146,7 +146,18 @@ if (!MONGO_URI) {
              * the main connection promise so API requests don't
              * unnecessarily wait for catalog initialization.
              */
-            seedMenswearCatalog();
+            /*
+             * The production catalog is already stored in MongoDB.
+             * Do not run the seed/check query on every Vercel cold start.
+             * Set SEED_MENSWEAR_CATALOG=true in Vercel only if you
+             * intentionally want to seed the catalog again.
+             */
+            if (
+                !process.env.VERCEL ||
+                process.env.SEED_MENSWEAR_CATALOG === "true"
+            ) {
+                seedMenswearCatalog();
+            }
 
             /*
              * Local development only.
